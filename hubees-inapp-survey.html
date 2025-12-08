@@ -191,70 +191,144 @@ window.goBack = function() { if (currentScreen === 2) showScreen(1); else if (cu
 
 // --- FECHAR MODAL ---
 window.closeModal = function() {
-    console.log('Iniciando fechamento do modal...');
+    console.log('🚀 Iniciando fechamento COMPLETO do modal CleverTap...');
 
-    // 1. Tenta fechar via CleverTap (várias abordagens)
+    // 1. APIs oficiais do CleverTap
     try {
-        // Método 1: API oficial da CleverTap
         if (window.clevertap && typeof window.clevertap.notifications === 'object') {
             window.clevertap.notifications.closeIframe();
-            console.log('CleverTap: closeIframe() chamado');
+            console.log('✓ CleverTap API: closeIframe() chamado');
         }
-
-        // Método 2: Comando direto wzrk
         if (window.wzrk_d && typeof window.wzrk_d.closeIframe === 'function') {
             window.wzrk_d.closeIframe();
-            console.log('CleverTap: wzrk_d.closeIframe() chamado');
+            console.log('✓ wzrk_d: closeIframe() chamado');
         }
+    } catch (error) {
+        console.warn('⚠️ Erro nas APIs CleverTap:', error);
+    }
 
-        // Método 3: PostMessage para parent (CleverTap overlay)
+    // 2. PostMessages para parent window
+    try {
         if (window.parent && window.parent !== window) {
             window.parent.postMessage('ct-web-popup-close', '*');
             window.parent.postMessage({type: 'close-clevertap-popup'}, '*');
-            console.log('CleverTap: postMessage enviado para parent');
+            window.parent.postMessage({action: 'closeInApp'}, '*');
+            window.parent.postMessage('wzrk_close', '*');
+            console.log('✓ PostMessages enviados para parent');
         }
     } catch (error) {
-        console.warn('Erro ao tentar fechar via CleverTap:', error);
+        console.warn('⚠️ Erro ao enviar postMessage:', error);
     }
 
-    // 2. Remove overlay da CleverTap (se existir no DOM)
+    // 3. REMOÇÃO AGRESSIVA DE OVERLAYS E ELEMENTOS CLEVERTAP
+    function removeCleverTapElements() {
+        try {
+            // Lista completa de seletores CleverTap
+            const selectors = [
+                // Overlays e backdrops
+                '.ct-overlay',
+                '.ct-backdrop',
+                '.wzrk-overlay',
+                '.wizParDiv',
+
+                // Containers e wrappers
+                '[id*="clevertap"]',
+                '[id*="wizParDiv"]',
+                '[id*="wzrk"]',
+                '[class*="clevertap"]',
+                '[class*="wzrk"]',
+                '[class*="ct-"]',
+
+                // Iframes
+                'iframe[src*="clevertap"]',
+                'iframe[src*="wzrk"]',
+
+                // Divs com z-index muito alto (típico do CleverTap)
+                'div[style*="z-index: 2147483647"]',
+                'div[style*="z-index: 999999"]',
+                'div[style*="position: fixed"]'
+            ];
+
+            let removedCount = 0;
+            const targetDoc = window.parent !== window ? window.parent.document : document;
+
+            selectors.forEach(selector => {
+                try {
+                    const elements = targetDoc.querySelectorAll(selector);
+                    elements.forEach(el => {
+                        // Verifica se é relacionado ao CleverTap
+                        const isCleverTap =
+                            el.id?.includes('clevertap') ||
+                            el.id?.includes('wzrk') ||
+                            el.className?.includes('clevertap') ||
+                            el.className?.includes('wzrk') ||
+                            el.className?.includes('ct-');
+
+                        if (isCleverTap || selector.includes('z-index') || selector.includes('position')) {
+                            // Primeiro tenta esconder
+                            el.style.display = 'none';
+                            el.style.opacity = '0';
+                            el.style.pointerEvents = 'none';
+                            el.style.zIndex = '-9999';
+                            // Depois remove do DOM
+                            el.remove();
+                            removedCount++;
+                        }
+                    });
+                } catch (e) {
+                    console.warn(`Erro ao remover ${selector}:`, e);
+                }
+            });
+
+            console.log(`✓ Removidos ${removedCount} elementos CleverTap do DOM`);
+        } catch (error) {
+            console.warn('⚠️ Erro ao remover elementos CleverTap:', error);
+        }
+    }
+
+    // Executa imediatamente
+    removeCleverTapElements();
+
+    // Tenta novamente após 100ms (caso elementos sejam criados dinamicamente)
+    setTimeout(removeCleverTapElements, 100);
+
+    // 4. Remove pointer-events e z-index de elementos restantes
     try {
-        const ctOverlay = parent.document.querySelector('.ct-overlay, [id*="clevertap"], [class*="wzrk"]');
-        if (ctOverlay) {
-            ctOverlay.remove();
-            console.log('CleverTap: overlay removido do DOM');
+        const targetDoc = window.parent !== window ? window.parent.document : document;
+        const bodyStyle = targetDoc.body.style;
+        bodyStyle.overflow = 'auto';
+        bodyStyle.position = 'static';
+        bodyStyle.pointerEvents = 'auto';
+        console.log('✓ Body restaurado para estado normal');
+    } catch (error) {
+        console.warn('⚠️ Erro ao restaurar body:', error);
+    }
+
+    // 5. WebViews (React Native, Flutter, etc)
+    try {
+        if (window.ReactNativeWebView) {
+            window.ReactNativeWebView.postMessage(JSON.stringify({action: 'close'}));
+            console.log('✓ React Native WebView: close enviado');
+        }
+        if (window.flutter_inappwebview) {
+            window.flutter_inappwebview.callHandler('closeSurvey');
+            console.log('✓ Flutter WebView: close enviado');
         }
     } catch (error) {
-        console.warn('Não foi possível acessar parent.document:', error);
+        console.warn('⚠️ Erro ao fechar WebView:', error);
     }
 
-    // 3. WebView/iframe padrão
-    if (window.parent !== window) {
-        window.parent.postMessage('closeSurvey', '*');
-    }
-
-    // 4. React Native WebView
-    if (window.ReactNativeWebView) {
-        window.ReactNativeWebView.postMessage(JSON.stringify({action: 'close'}));
-    }
-
-    // 5. Flutter WebView
-    if (window.flutter_inappwebview) {
-        window.flutter_inappwebview.callHandler('closeSurvey');
-    }
-
-    // 6. Esconde o container com animação
+    // 6. Esconde o container local com animação
     const container = document.querySelector('.container');
     if (container) {
         container.classList.remove('visible');
         setTimeout(() => {
             container.style.display = 'none';
-            // Também esconde o body para garantir
             document.body.style.display = 'none';
         }, 400);
     }
 
-    console.log('Modal fechado com sucesso');
+    console.log('✅ Fechamento completo executado!');
 }
 
 // --- ENVIOS ---
