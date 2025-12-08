@@ -30,6 +30,14 @@
             padding: 40px 30px;
             position: relative;
             overflow: hidden;
+            opacity: 0;
+            transform: scale(0.9);
+            transition: opacity 0.4s ease, transform 0.4s ease;
+        }
+
+        .container.visible {
+            opacity: 1;
+            transform: scale(1);
         }
 
         .logo {
@@ -367,10 +375,14 @@
         // ============================================
         // CONFIGURAÇÃO - EDITE AQUI
         // ============================================
-        
+
         // Substitua pela URL do seu Google Apps Script Web App
         const GOOGLE_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbweh-nH5O7lXLq1sFP0ZC39rqTsEwLeG5RFX_Xk541qm5_zmQ7sJC6DfxKVp9q9L4vNKA/exec';
-        
+
+        // Delay antes de exibir o modal (em milissegundos)
+        // 15000ms = 15 segundos | 10000ms = 10 segundos | 5000ms = 5 segundos
+        const DISPLAY_DELAY_MS = 15000;
+
         // ============================================
 
         let currentScreen = 1;
@@ -443,25 +455,70 @@
         }
 
         function closeModal() {
-            // Se estiver em um WebView/iframe, envia mensagem para fechar
+            console.log('Iniciando fechamento do modal...');
+
+            // 1. Tenta fechar via CleverTap (várias abordagens)
+            try {
+                // Método 1: API oficial da CleverTap
+                if (window.clevertap && typeof window.clevertap.notifications === 'object') {
+                    window.clevertap.notifications.closeIframe();
+                    console.log('CleverTap: closeIframe() chamado');
+                }
+
+                // Método 2: Comando direto wzrk
+                if (window.wzrk_d && typeof window.wzrk_d.closeIframe === 'function') {
+                    window.wzrk_d.closeIframe();
+                    console.log('CleverTap: wzrk_d.closeIframe() chamado');
+                }
+
+                // Método 3: PostMessage para parent (CleverTap overlay)
+                if (window.parent && window.parent !== window) {
+                    window.parent.postMessage('ct-web-popup-close', '*');
+                    window.parent.postMessage({type: 'close-clevertap-popup'}, '*');
+                    console.log('CleverTap: postMessage enviado para parent');
+                }
+            } catch (error) {
+                console.warn('Erro ao tentar fechar via CleverTap:', error);
+            }
+
+            // 2. Remove overlay da CleverTap (se existir no DOM)
+            try {
+                const ctOverlay = parent.document.querySelector('.ct-overlay, [id*="clevertap"], [class*="wzrk"]');
+                if (ctOverlay) {
+                    ctOverlay.remove();
+                    console.log('CleverTap: overlay removido do DOM');
+                }
+            } catch (error) {
+                console.warn('Não foi possível acessar parent.document:', error);
+            }
+
+            // 3. WebView/iframe padrão
             if (window.parent !== window) {
                 window.parent.postMessage('closeSurvey', '*');
             }
-            
-            // Se for React Native WebView
+
+            // 4. React Native WebView
             if (window.ReactNativeWebView) {
                 window.ReactNativeWebView.postMessage(JSON.stringify({action: 'close'}));
             }
-            
-            // Se for Flutter WebView
+
+            // 5. Flutter WebView
             if (window.flutter_inappwebview) {
                 window.flutter_inappwebview.callHandler('closeSurvey');
             }
-            
-            // Fallback: esconde o container
-            document.querySelector('.container').style.display = 'none';
-            
-            console.log('Modal fechado');
+
+            // 6. Esconde o container com animação
+            const container = document.querySelector('.container');
+            if (container) {
+                container.classList.remove('visible');
+                setTimeout(() => {
+                    container.style.display = 'none';
+                    // Também esconde o body para garantir
+                    document.body.style.display = 'none';
+                }, 400);
+            }
+
+            console.log('Modal fechado com sucesso');
         }
 
         // FUNÇÃO submitSurvey: Mantida para lidar com o envio de problemas
@@ -496,6 +553,21 @@
             this.style.height = 'auto';
             this.style.height = (this.scrollHeight) + 'px';
         });
+
+        // ============================================
+        // EXIBIÇÃO COM DELAY
+        // ============================================
+
+        // Aguarda o delay configurado antes de exibir o modal
+        setTimeout(() => {
+            const container = document.querySelector('.container');
+            if (container) {
+                container.classList.add('visible');
+                console.log(`Modal exibido após ${DISPLAY_DELAY_MS}ms de delay`);
+            }
+        }, DISPLAY_DELAY_MS);
+
+        console.log(`Modal será exibido em ${DISPLAY_DELAY_MS / 1000} segundos...`);
     </script>
 </body>
 </html>
